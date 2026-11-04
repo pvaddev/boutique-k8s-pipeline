@@ -30,7 +30,7 @@ are placeholders that describe what will be built there.
 | Phase | Topic | State |
 |---|---|---|
 | 0 | Repo hygiene | Done — source only, upstream tooling removed |
-| 1 | Containerize | In progress — 9 of 12 services have a Dockerfile (`cartservice`, `adservice`, `checkoutservice`, `currencyservice`, `emailservice`, `frontend`, `loadgenerator`, `productcatalogservice`, `shippingservice`); no compose file yet |
+| 1 | Containerize | In progress — 10 of 12 services have a Dockerfile (`cartservice`, `adservice`, `checkoutservice`, `currencyservice`, `emailservice`, `frontend`, `loadgenerator`, `productcatalogservice`, `recommendationservice`, `shippingservice`); no compose file yet |
 | 2 | Infra as Code | Not started — `infra/kubeadm-dev` and `infra/eks-prod` contain only a README |
 | 3 | CI | Starter only — `.github/workflows/hello-ci.yml` checks out the repo and lists `src/` |
 | 4 | Kubernetes manifests | Not started — `k8s/base` and `k8s/overlays/*` contain only a README |
@@ -56,7 +56,7 @@ subject for practising multi-service builds and deployments.
 | `shippingservice` | Go 1.25 | gRPC | 50051 (set in its Dockerfile) | Returns a shipping quote and a mock tracking ID |
 | `emailservice` | Python 3.11 | gRPC | 8080 | Sends an order confirmation (runs in dummy mode: it only logs) |
 | `checkoutservice` | Go 1.25 | gRPC | 5050 | Orchestrates an order: cart, pricing, payment, shipping, email |
-| `recommendationservice` | Python | gRPC | 8080 | Suggests other products based on what is in the cart |
+| `recommendationservice` | Python 3.11 | gRPC | 8080 (set in its Dockerfile) | Suggests other products based on what is in the cart |
 | `adservice` | Java 21 (Gradle 8) | gRPC | 9555 | Returns text ads matched to context keywords |
 | `loadgenerator` | Python 3.11 (Locust) | HTTP client | — | Simulates shoppers hitting the frontend |
 | `shoppingassistantservice` | Python (Flask) | HTTP | 8080 | AI shopping assistant; needs Google Cloud (see below) |
@@ -176,6 +176,7 @@ src/                   Application source from upstream, plus the Dockerfiles wr
   frontend/Dockerfile           Go web frontend image (binary plus templates/ and static/)
   loadgenerator/Dockerfile      Python Locust image (headless traffic generator)
   productcatalogservice/Dockerfile  Go service image (binary plus products.json)
+  recommendationservice/Dockerfile  Python service image
   shippingservice/Dockerfile    Go service image
 protos/                gRPC service definitions (needed to build src/*)
 infra/
@@ -332,6 +333,26 @@ grpcurl -plaintext -d '{"address": {"street_address": "1 Main St", "city": "Spri
   localhost:50051 hipstershop.ShippingService/ShipOrder
 ```
 
+`recommendationservice` — the image sets `PORT=8080` and `DISABLE_PROFILER=1`.
+It exits at startup without `PRODUCT_CATALOG_SERVICE_ADDR`, and every
+`ListRecommendations` call fetches the catalog from `productcatalogservice`, so
+a real test runs both on a shared Docker network, where containers reach each
+other by name:
+
+```sh
+docker build -t recommendationservice:dev src/recommendationservice
+docker network create boutique
+docker run -d --rm --name productcatalogservice --network boutique productcatalogservice:dev
+docker run -d --rm --name rec --network boutique -p 8080:8080 \
+  -e PRODUCT_CATALOG_SERVICE_ADDR=productcatalogservice:3550 recommendationservice:dev
+
+grpcurl -plaintext -import-path protos -proto demo.proto \
+  -d '{"user_id": "u1", "product_ids": ["OLJCESPC7Z"]}' \
+  localhost:8080 hipstershop.RecommendationService/ListRecommendations
+
+docker stop rec productcatalogservice && docker network rm boutique
+```
+
 ### Run the unit tests
 
 ```sh
@@ -349,13 +370,13 @@ The Java, Node.js, and Python services ship without unit tests.
 
 ### Running the whole shop
 
-Not possible yet. It needs the remaining three Dockerfiles and the compose file
+Not possible yet. It needs the remaining two Dockerfiles and the compose file
 planned for Phase 1; the [configuration reference](#configuration-reference)
 lists the wiring each service will need.
 
 ## Containerization conventions
 
-The nine existing Dockerfiles set the pattern for the rest:
+The ten existing Dockerfiles set the pattern for the rest:
 
 - **Multi-stage builds** — a build stage with the SDK or compiler, and a
   smaller runtime stage that carries only the output: `aspnet` and `jre` for
@@ -382,7 +403,7 @@ not compile on Node 24, so the build is skipped and the image sets
 `DISABLE_PROFILER=1`. Unsetting that variable makes the container crash at
 startup.
 
-Python: `emailservice` installs with `pip install --target=/app/deps` and the
+Python: `emailservice` and `recommendationservice` install with `pip install --target=/app/deps` and the
 runtime stage sets `PYTHONPATH=/app/deps`, because a virtualenv does not
 survive the copy into distroless (Python lives at a different path there).
 Both stages must use the same Python minor version — 3.11, the one distroless
@@ -405,6 +426,25 @@ Signals: `productcatalogservice` switches its slow reload mode on `SIGUSR1` and
 `docker kill --signal` reaches it directly. The same applies to every image:
 with a shell in between, `docker stop` (and Kubernetes pod shutdown) would
 send SIGTERM to the shell instead of the service.
+
+tini in the Python and Node images: a program running as PID 1 ignores any
+signal it has not installed a handler for. Go and Locust install a SIGTERM
+handler; plain Python and Node scripts do not, so `docker stop` waited the full
+10 seconds and then sent SIGKILL (exit code 137) — in Kubernetes that would be
+30 seconds per pod on every rollout. `currencyservice`, `emailservice` and
+`recommendationservice` therefore run under [tini](https://github.com/krallin/tini):
+the build stage installs Debian's `tini` package, the runtime stage copies
+`/usr/bin/tini-static` (no library dependencies) to `/tini`, and
+
+```dockerfile
+ENTRYPOINT ["/tini", "--", "/usr/bin/python3"]   # "/nodejs/bin/node" for Node
+CMD ["recommendation_server.py"]
+```
+
+tini is PID 1 and forwards signals, and the interpreter runs as an ordinary
+child that SIGTERM terminates — `docker stop` now takes ~0.3 s (exit code 143).
+It does not make the shutdown graceful: in-flight requests are cut off, which
+the Kubernetes manifests will handle with a `preStop` delay.
 
 ## Roadmap
 
