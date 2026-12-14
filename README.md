@@ -30,7 +30,7 @@ are placeholders that describe what will be built there.
 | Phase | Topic | State |
 |---|---|---|
 | 0 | Repo hygiene | Done — source only, upstream tooling removed |
-| 1 | Containerize | In progress — 10 of 12 services have a Dockerfile (`cartservice`, `adservice`, `checkoutservice`, `currencyservice`, `emailservice`, `frontend`, `loadgenerator`, `productcatalogservice`, `recommendationservice`, `shippingservice`); no compose file yet |
+| 1 | Containerize | In progress — 11 of 12 services have a Dockerfile (`cartservice`, `adservice`, `checkoutservice`, `currencyservice`, `emailservice`, `frontend`, `loadgenerator`, `paymentservice`, `productcatalogservice`, `recommendationservice`, `shippingservice`); `shoppingassistantservice` is out of scope; no compose file yet |
 | 2 | Infra as Code | Not started — `infra/kubeadm-dev` and `infra/eks-prod` contain only a README |
 | 3 | CI | Starter only — `.github/workflows/hello-ci.yml` checks out the repo and lists `src/` |
 | 4 | Kubernetes manifests | Not started — `k8s/base` and `k8s/overlays/*` contain only a README |
@@ -52,7 +52,7 @@ subject for practising multi-service builds and deployments.
 | `cartservice` | C# / .NET 10 | gRPC | 7070 (set in its Dockerfile) | Stores and retrieves a user's cart, in Redis or in memory |
 | `productcatalogservice` | Go 1.25 | gRPC | 3550 (set in its Dockerfile) | Lists, fetches, and searches products from `products.json` |
 | `currencyservice` | Node.js 24 | gRPC | none in the source — `PORT` is required; its Dockerfile sets 7000 | Converts money between currencies using a static rates file |
-| `paymentservice` | Node.js | gRPC | none — `PORT` is required | Mock-charges a credit card and returns a transaction ID |
+| `paymentservice` | Node.js 24 | gRPC | none in the source — `PORT` is required; its Dockerfile sets 50051 | Mock-charges a credit card and returns a transaction ID |
 | `shippingservice` | Go 1.25 | gRPC | 50051 (set in its Dockerfile) | Returns a shipping quote and a mock tracking ID |
 | `emailservice` | Python 3.11 | gRPC | 8080 | Sends an order confirmation (runs in dummy mode: it only logs) |
 | `checkoutservice` | Go 1.25 | gRPC | 5050 | Orchestrates an order: cart, pricing, payment, shipping, email |
@@ -175,6 +175,7 @@ src/                   Application source from upstream, plus the Dockerfiles wr
   emailservice/Dockerfile       Python service image
   frontend/Dockerfile           Go web frontend image (binary plus templates/ and static/)
   loadgenerator/Dockerfile      Python Locust image (headless traffic generator)
+  paymentservice/Dockerfile     Node.js service image
   productcatalogservice/Dockerfile  Go service image (binary plus products.json)
   recommendationservice/Dockerfile  Python service image
   shippingservice/Dockerfile    Go service image
@@ -370,13 +371,12 @@ The Java, Node.js, and Python services ship without unit tests.
 
 ### Running the whole shop
 
-Not possible yet. It needs the remaining two Dockerfiles and the compose file
-planned for Phase 1; the [configuration reference](#configuration-reference)
+Not possible yet. It needs the compose file planned for Phase 1; the [configuration reference](#configuration-reference)
 lists the wiring each service will need.
 
 ## Containerization conventions
 
-The ten existing Dockerfiles set the pattern for the rest:
+The eleven existing Dockerfiles set the pattern for the rest:
 
 - **Multi-stage builds** — a build stage with the SDK or compiler, and a
   smaller runtime stage that carries only the output: `aspnet` and `jre` for
