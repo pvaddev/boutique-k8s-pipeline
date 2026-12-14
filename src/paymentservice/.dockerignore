@@ -5,7 +5,6 @@ Dockerfile
 # Not needed to compile
 genproto.sh
 node_modules/
-client.js
 
 # Editor and OS files
 .idea/
