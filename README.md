@@ -24,13 +24,14 @@ CI, Kubernetes manifests, GitOps delivery, and the platform layers on top.
 
 ## Current status
 
-The project is in **Phase 1 (Containerize)**. Most directories outside `src/`
-are placeholders that describe what will be built there.
+Phase 1 (Containerize) is done: the whole shop runs locally with
+`docker compose`. Next up is **Phase 2 (Infra as Code)**. Most directories
+outside `src/` are placeholders that describe what will be built there.
 
 | Phase | Topic | State |
 |---|---|---|
 | 0 | Repo hygiene | Done — source only, upstream tooling removed |
-| 1 | Containerize | In progress — 11 of 12 services have a Dockerfile (`cartservice`, `adservice`, `checkoutservice`, `currencyservice`, `emailservice`, `frontend`, `loadgenerator`, `paymentservice`, `productcatalogservice`, `recommendationservice`, `shippingservice`); `shoppingassistantservice` is out of scope; no compose file yet |
+| 1 | Containerize | Done — 11 of 12 services have a Dockerfile (`cartservice`, `adservice`, `checkoutservice`, `currencyservice`, `emailservice`, `frontend`, `loadgenerator`, `paymentservice`, `productcatalogservice`, `recommendationservice`, `shippingservice`); `shoppingassistantservice` is out of scope; `compose.yaml` runs the whole shop plus Redis |
 | 2 | Infra as Code | Not started — `infra/kubeadm-dev` and `infra/eks-prod` contain only a README |
 | 3 | CI | Starter only — `.github/workflows/hello-ci.yml` checks out the repo and lists `src/` |
 | 4 | Kubernetes manifests | Not started — `k8s/base` and `k8s/overlays/*` contain only a README |
@@ -180,6 +181,7 @@ src/                   Application source from upstream, plus the Dockerfiles wr
   recommendationservice/Dockerfile  Python service image
   shippingservice/Dockerfile    Go service image
 protos/                gRPC service definitions (needed to build src/*)
+compose.yaml           Runs the whole shop locally (11 services + Redis; loadgenerator opt-in)
 infra/
   kubeadm-dev/         Scripts/Ansible to stand up the dev cluster with kubeadm   (planned)
   eks-prod/            Terraform for the AWS EKS prod cluster                     (planned)
@@ -371,8 +373,31 @@ The Java, Node.js, and Python services ship without unit tests.
 
 ### Running the whole shop
 
-Not possible yet. It needs the compose file planned for Phase 1; the [configuration reference](#configuration-reference)
-lists the wiring each service will need.
+`compose.yaml` builds every image and wires the services together on one
+Docker network, using the addresses from the
+[configuration reference](#configuration-reference):
+
+```sh
+docker compose up --build -d          # build and start the shop
+docker compose ps                     # every service should be running
+curl localhost:8080/_healthz          # frontend health
+# open http://localhost:8080 and place an order: checkout touches every backend
+
+docker compose --profile loadgen up -d    # also start the Locust load generator
+docker compose logs -f <service>          # follow one service's logs
+docker compose down                       # stop and remove everything
+```
+
+Only the frontend is published to the host (port 8080). Services reach each
+other by compose service name (`productcatalogservice:3550`, `redis:6379`, …).
+`cartservice` uses the `redis` service, pinned by digest like the base
+images; drop `REDIS_ADDR` to fall back to the in-memory cart. The
+`loadgenerator` sits behind the `loadgen` profile, so a plain `up` does not
+start it. `SHOPPING_ASSISTANT_SERVICE_ADDR` is set to a placeholder only
+because the frontend refuses to start with it empty. An optional
+`x-hardening` block (read-only filesystem, all capabilities dropped,
+`no-new-privileges`) is defined in the file and currently applied only to
+`checkoutservice`.
 
 ## Containerization conventions
 

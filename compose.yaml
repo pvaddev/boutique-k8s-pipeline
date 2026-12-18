@@ -1,0 +1,112 @@
+# compose.yaml — run the whole Online Boutique locally
+# Usage: docker compose up --build -d
+#        docker compose --profile loadgen up -d   (adds traffic)
+
+name: boutique
+
+# Optional: shared settings, merged into services with  <<: *hardening
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  # ---------- entry point ----------
+  frontend:
+    build: src/frontend
+    image: boutique/frontend:dev
+    ports:
+      - "8080:8080"               # host:container
+    environment:
+      PRODUCT_CATALOG_SERVICE_ADDR: productcatalogservice:3550
+      CURRENCY_SERVICE_ADDR: currencyservice:7000
+      CART_SERVICE_ADDR: cartservice:7070
+      RECOMMENDATION_SERVICE_ADDR: recommendationservice:8080
+      CHECKOUT_SERVICE_ADDR: checkoutservice:5050
+      SHIPPING_SERVICE_ADDR: shippingservice:50051
+      AD_SERVICE_ADDR: adservice:9555
+      SHOPPING_ASSISTANT_SERVICE_ADDR: shoppingassistantservice:80   # must be set to something; never called
+    depends_on:
+      - productcatalogservice
+      - currencyservice
+      - cartservice
+      - recommendationservice
+      - checkoutservice
+      - shippingservice
+      - adservice                   # the backends it calls
+
+  # ---------- orchestrator (worked example) ----------
+  checkoutservice:
+    <<: *hardening
+    build: src/checkoutservice
+    image: boutique/checkoutservice:dev
+    environment:
+      SHIPPING_SERVICE_ADDR: shippingservice:50051
+      PRODUCT_CATALOG_SERVICE_ADDR: productcatalogservice:3550
+      CART_SERVICE_ADDR: cartservice:7070
+      CURRENCY_SERVICE_ADDR: currencyservice:7000
+      EMAIL_SERVICE_ADDR: emailservice:8080
+      PAYMENT_SERVICE_ADDR: paymentservice:50051
+    depends_on:
+      - shippingservice
+      - productcatalogservice
+      - cartservice
+      - currencyservice
+      - emailservice
+      - paymentservice
+
+  # ---------- services with dependencies ----------
+  recommendationservice:
+    build: src/recommendationservice
+    image: boutique/recommendationservice:dev
+    environment:
+      PRODUCT_CATALOG_SERVICE_ADDR: productcatalogservice:3550
+    depends_on: [productcatalogservice]
+
+  cartservice:
+    build: src/cartservice/src                   # careful: context is not the service root
+    image: boutique/cartservice:dev
+    environment:
+      REDIS_ADDR: redis:6379           # or drop this to use the in-memory cart
+    depends_on: [redis]
+
+  redis:
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2  # pin by index digest, same as your base images
+    # no ports: only cartservice needs it
+
+  # ---------- leaf services ----------
+  productcatalogservice:
+    build: src/productcatalogservice
+    image: boutique/productcatalogservice:dev
+
+  currencyservice:
+    build: src/currencyservice
+    image: boutique/currencyservice:dev
+
+  paymentservice:
+    build: src/paymentservice
+    image: boutique/paymentservice:dev
+
+  shippingservice:
+    build: src/shippingservice
+    image: boutique/shippingservice:dev
+
+  emailservice:
+    build: src/emailservice
+    image: boutique/emailservice:dev
+
+  adservice:
+    build: src/adservice
+    image: boutique/adservice:dev
+    environment:
+      DISABLE_TRACING: "1"
+      DISABLE_STATS: "1"                 # two GCP switches its image doesn't set
+
+  # ---------- traffic (opt-in) ----------
+  loadgenerator:
+    build: src/loadgenerator
+    image: boutique/loadgenerator:dev
+    profiles: [loadgen]
+    environment:
+      LOCUST_HOST: http://frontend:8080           # a URL, scheme included
+    depends_on: [frontend]

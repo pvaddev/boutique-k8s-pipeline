@@ -1,0 +1,564 @@
+<title>Paymentservice Dockerfile Guide</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: one reading column; each Dockerfile line is a numbered code strip with its plain-words explanation underneath. Build stage = amber, runtime stage = teal. */
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --fg: #1b2230;
+  --muted: #5b6577;
+  --line: #dde1e8;
+  --code-bg: #eef1f5;
+  --accent: #0f7c86;
+  --build: #b26a00;
+  --build-soft: #fbf1e0;
+  --run: #0f7c86;
+  --run-soft: #e0f3f4;
+  --note-bg: #fff8e6;
+  --note-line: #e8c773;
+  --bad: #b3261e;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11151c; --surface: #181d26; --fg: #e4e8ef; --muted: #9aa4b5; --line: #2a313d;
+    --code-bg: #1e242f; --accent: #4cc3cc; --build: #f0a83a; --build-soft: #2a2213;
+    --run: #4cc3cc; --run-soft: #10292c; --note-bg: #261f0f; --note-line: #7a6326; --bad: #f2786f;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11151c; --surface: #181d26; --fg: #e4e8ef; --muted: #9aa4b5; --line: #2a313d;
+  --code-bg: #1e242f; --accent: #4cc3cc; --build: #f0a83a; --build-soft: #2a2213;
+  --run: #4cc3cc; --run-soft: #10292c; --note-bg: #261f0f; --note-line: #7a6326; --bad: #f2786f;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.65;
+}
+.wrap {
+  max-width: 780px;
+  margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 40px 80px;
+  display: flex;
+  flex-direction: column;
+  gap: 56px;
+}
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; line-height: 1.2; margin: 0; }
+h1 { font-size: 2.1rem; font-weight: 700; }
+h2 { font-size: 1.5rem; font-weight: 700; }
+h3 { font-size: 1.1rem; font-weight: 500; }
+p { margin: 0; }
+section { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+a { color: var(--accent); }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+code { font-family: var(--font-mono); font-size: 0.88em; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+.eyebrow { font-family: var(--font-mono); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lede { font-size: 1.1rem; color: var(--muted); max-width: 62ch; }
+.meta { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 0.85rem; color: var(--muted); }
+.meta code { font-size: 0.85em; }
+
+header { display: flex; flex-direction: column; gap: 14px; }
+
+nav ol { margin: 0; padding-left: 1.3em; columns: 2; column-gap: 32px; }
+nav li { break-inside: avoid; padding-block: 2px; }
+@media (max-width: 560px) { nav ol { columns: 1; } }
+
+ul.plain { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 6px; }
+
+/* stage pills */
+.pill { display: inline-block; font-family: var(--font-mono); font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 9px; border-radius: 999px; }
+.pill.build { color: var(--build); background: var(--build-soft); }
+.pill.run { color: var(--run); background: var(--run-soft); }
+
+/* diagram */
+.diagram { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.diagram svg { display: block; width: 100%; min-width: 600px; height: auto; }
+.d-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+.d-build { fill: var(--build-soft); stroke: var(--build); stroke-width: 1.5; }
+.d-run { fill: var(--run-soft); stroke: var(--run); stroke-width: 1.5; }
+.d-title { font-family: var(--font-display); font-size: 16px; font-weight: 700; fill: var(--fg); }
+.d-sub { font-family: var(--font-body); font-size: 12px; fill: var(--muted); }
+.d-item { font-family: var(--font-mono); font-size: 13px; fill: var(--fg); }
+.d-gone { font-family: var(--font-mono); font-size: 13px; fill: var(--muted); text-decoration: line-through; }
+.d-note { font-family: var(--font-body); font-size: 12px; fill: var(--muted); font-style: italic; }
+.d-badnote { font-family: var(--font-body); font-size: 12px; fill: var(--bad); }
+.d-arrow { stroke: var(--fg); stroke-width: 1.6; fill: none; }
+.d-head { fill: var(--fg); }
+.d-label { font-family: var(--font-mono); font-size: 11px; fill: var(--muted); }
+
+/* full file listing */
+.listing { overflow-x: auto; background: var(--code-bg); border-radius: 10px; padding: 14px 0; font-family: var(--font-mono); font-size: 0.82rem; line-height: 1.7; }
+.listing .ln { display: grid; grid-template-columns: 3.2em max-content; white-space: pre; padding-right: 16px; }
+.listing .ln.b { box-shadow: inset 3px 0 0 var(--build); }
+.listing .ln.r { box-shadow: inset 3px 0 0 var(--run); }
+.listing .n { color: var(--muted); text-align: right; padding-right: 1.1em; user-select: none; }
+.kw { color: var(--accent); font-weight: 600; }
+.cm { color: var(--muted); font-style: italic; }
+
+/* one explained line */
+.step { display: flex; flex-direction: column; gap: 10px; padding-block: 6px 4px; border-top: 1px solid var(--line); padding-top: 22px; }
+.step:first-of-type { border-top: 0; padding-top: 4px; }
+.step pre {
+  margin: 0; overflow-x: auto; background: var(--code-bg); border-radius: 8px;
+  padding: 10px 14px; font-family: var(--font-mono); font-size: 0.84rem; line-height: 1.55;
+}
+.step pre .n { color: var(--muted); margin-right: 14px; user-select: none; }
+.step ul { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 6px; }
+.why { font-weight: 600; }
+.stage-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+
+/* the node_modules note */
+.note {
+  background: var(--note-bg); border: 1px solid var(--note-line); border-radius: 12px;
+  padding: 24px; display: flex; flex-direction: column; gap: 16px;
+}
+.note h2 { font-size: 1.35rem; }
+.reasons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 620px) { .reasons { grid-template-columns: 1fr; } }
+.reason { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+.reason h3 { font-size: 1rem; font-weight: 700; }
+.reason p { font-size: 0.93rem; }
+.how { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; counter-reset: how; }
+.how li { counter-increment: how; display: grid; grid-template-columns: 2em minmax(0, 1fr); gap: 10px; }
+.how li::before { content: counter(how); font-family: var(--font-display); font-weight: 700; font-size: 1.05rem; color: var(--build); }
+.how pre { margin: 6px 0 0; overflow-x: auto; background: var(--code-bg); border-radius: 6px; padding: 8px 12px; font-family: var(--font-mono); font-size: 0.82rem; }
+
+/* concepts */
+.concept { display: flex; flex-direction: column; gap: 10px; }
+.timeline { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 620px) { .timeline { grid-template-columns: 1fr; } }
+.tcase { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; background: var(--surface); display: flex; flex-direction: column; gap: 6px; }
+.tcase .big { font-family: var(--font-display); font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tcase.bad .big { color: var(--bad); }
+.tcase.good .big { color: var(--run); }
+.tcase p { font-size: 0.92rem; }
+
+table { border-collapse: collapse; width: 100%; font-size: 0.93rem; }
+.tablewrap { overflow-x: auto; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+th { font-family: var(--font-mono); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
+td:first-child { white-space: nowrap; }
+
+.rule { border-left: 3px solid var(--bad); padding: 4px 0 4px 14px; }
+
+footer { font-size: 0.85rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 18px; }
+
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<div class="wrap">
+
+<header>
+  <span class="eyebrow">Phase 1 · Containerize · Node.js service</span>
+  <h1>The paymentservice Dockerfile, line by line</h1>
+  <p class="lede">Every line of <code>src/paymentservice/Dockerfile</code> and its <code>.dockerignore</code>, explained in simple words, with the ideas behind them.</p>
+  <div class="meta">
+    <span>File: <code>src/paymentservice/Dockerfile</code></span>
+    <span>Committed in <code>a48d6c3</code></span>
+    <span>Final image: 354 MB</span>
+  </div>
+</header>
+
+<nav aria-label="Contents">
+  <ol>
+    <li><a href="#big-idea">The big idea: two stages</a></li>
+    <li><a href="#full-file">The whole file</a></li>
+    <li><a href="#build">Stage 1: build (the workshop)</a></li>
+    <li><a href="#runtime">Stage 2: runtime (the delivery box)</a></li>
+    <li><a href="#node-modules">Note: why node_modules comes from the build</a></li>
+    <li><a href="#concepts">Key ideas: PID 1, tini, layers, exec form</a></li>
+    <li><a href="#dockerignore">The .dockerignore file</a></li>
+    <li><a href="#checks">How to check the image</a></li>
+  </ol>
+</nav>
+
+<section id="big-idea">
+  <h2>The big idea: two stages</h2>
+  <p>A Dockerfile is a <strong>recipe</strong>. Docker reads it from top to bottom and builds an <strong>image</strong>: a sealed box with your app and everything it needs to run. When you start an image, the running copy is called a <strong>container</strong>.</p>
+  <p>This Dockerfile has two parts, called <strong>stages</strong>:</p>
+  <ul class="plain">
+    <li><span class="pill build">Stage 1 · build</span> is the <strong>workshop</strong>. It has many tools (npm, apt-get, a shell). We use them to download the libraries the app needs.</li>
+    <li><span class="pill run">Stage 2 · runtime</span> is the <strong>delivery box</strong>. It is small and almost empty. We copy in only the finished things from the workshop and leave the tools behind.</li>
+  </ul>
+  <p><span class="why">Why two stages?</span> Tools are big, and every extra program is one more place where a security hole can hide. The final image keeps only what the app needs to run. This is called a <strong>multi-stage build</strong>.</p>
+
+  <figure class="diagram" style="margin:0">
+    <svg viewBox="0 0 760 440" role="img" aria-labelledby="dg-title dg-desc">
+      <title id="dg-title">How files move into the image</title>
+      <desc id="dg-desc">Files from your computer go into the build stage (package.json and the lockfile) or straight into the runtime stage (proto and JS files). node_modules and genproto.sh are never sent because of .dockerignore. From the build stage only node_modules and tini-static are copied into the runtime stage.</desc>
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" class="d-head"/>
+        </marker>
+      </defs>
+
+      <!-- your computer -->
+      <rect x="20" y="20" width="230" height="400" rx="10" class="d-box"/>
+      <text x="38" y="50" class="d-title">Your computer</text>
+      <text x="38" y="70" class="d-sub">src/paymentservice/</text>
+      <text x="38" y="125" class="d-item">package.json</text>
+      <text x="38" y="148" class="d-item">package-lock.json</text>
+      <text x="38" y="285" class="d-item">proto/</text>
+      <text x="38" y="308" class="d-item">index.js  server.js</text>
+      <text x="38" y="331" class="d-item">charge.js  logger.js</text>
+      <text x="38" y="370" class="d-gone">node_modules/</text>
+      <text x="38" y="390" class="d-gone">genproto.sh  Dockerfile</text>
+      <text x="38" y="408" class="d-badnote">never sent: .dockerignore</text>
+
+      <!-- build stage -->
+      <rect x="300" y="20" width="440" height="160" rx="10" class="d-build"/>
+      <text x="318" y="48" class="d-title">Stage 1 · build</text>
+      <text x="318" y="68" class="d-sub">node:24-bookworm-slim · has npm, apt-get and a shell</text>
+      <text x="318" y="104" class="d-item">apt-get install tini → /usr/bin/tini-static</text>
+      <text x="318" y="128" class="d-item">npm ci → /app/node_modules/</text>
+      <text x="318" y="162" class="d-note">Everything else in this stage is thrown away.</text>
+
+      <!-- runtime stage -->
+      <rect x="300" y="250" width="440" height="170" rx="10" class="d-run"/>
+      <text x="318" y="278" class="d-title">Stage 2 · runtime (final image)</text>
+      <text x="318" y="298" class="d-sub">distroless/nodejs24 · no shell, no npm, no apt-get</text>
+      <text x="318" y="330" class="d-item">/tini</text>
+      <text x="318" y="352" class="d-item">/app/node_modules/</text>
+      <text x="318" y="374" class="d-item">/app/proto/   /app/*.js</text>
+      <text x="318" y="396" class="d-item">USER 65532 · PORT=50051</text>
+
+      <!-- arrows: computer -> build / runtime -->
+      <path d="M250,136 L296,136" class="d-arrow" marker-end="url(#ah)"/>
+      <text x="256" y="128" class="d-label">COPY</text>
+      <path d="M250,308 L296,308" class="d-arrow" marker-end="url(#ah)"/>
+      <text x="256" y="300" class="d-label">COPY</text>
+
+      <!-- arrows: build -> runtime -->
+      <path d="M420,180 L420,246" class="d-arrow" marker-end="url(#ah)"/>
+      <text x="428" y="210" class="d-label">node_modules/</text>
+      <text x="428" y="224" class="d-label">COPY --from=build</text>
+      <path d="M630,180 L630,246" class="d-arrow" marker-end="url(#ah)"/>
+      <text x="638" y="210" class="d-label">tini-static</text>
+      <text x="638" y="224" class="d-label">COPY --from</text>
+    </svg>
+  </figure>
+</section>
+
+<section id="full-file">
+  <h2>The whole file</h2>
+  <p>Amber lines belong to the build stage, teal lines to the runtime stage. The line numbers match the explanations below.</p>
+  <div class="listing" role="region" aria-label="Dockerfile" tabindex="0">
+<div class="ln b"><span class="n">1</span><span class="cm"># install dependencies</span></div>
+<div class="ln b"><span class="n">2</span><span><span class="kw">FROM</span> node:24-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 AS build</span></div>
+<div class="ln b"><span class="n">3</span><span><span class="kw">RUN</span> apt-get update &amp;&amp; apt-get install -y --no-install-recommends tini</span></div>
+<div class="ln b"><span class="n">4</span><span><span class="kw">WORKDIR</span> /app</span></div>
+<div class="ln b"><span class="n">5</span><span><span class="kw">COPY</span> package.json package-lock.json ./</span></div>
+<div class="ln b"><span class="n">6</span><span><span class="kw">RUN</span> npm ci --omit=dev --ignore-scripts</span></div>
+<div class="ln"><span class="n">7</span><span> </span></div>
+<div class="ln r"><span class="n">8</span><span class="cm"># runtime</span></div>
+<div class="ln r"><span class="n">9</span><span><span class="kw">FROM</span> gcr.io/distroless/nodejs24-debian12:nonroot@sha256:14d42e2511532589a7c7e01a753667a74fcc96266e137e8125006b87b0c32d0a</span></div>
+<div class="ln r"><span class="n">10</span><span><span class="kw">WORKDIR</span> /app</span></div>
+<div class="ln r"><span class="n">11</span><span><span class="kw">COPY</span> --from=build /app/node_modules ./node_modules</span></div>
+<div class="ln r"><span class="n">12</span><span><span class="kw">COPY</span> --from=build /usr/bin/tini-static /tini</span></div>
+<div class="ln r"><span class="n">13</span><span><span class="kw">COPY</span> proto ./proto</span></div>
+<div class="ln r"><span class="n">14</span><span><span class="kw">COPY</span> index.js server.js charge.js logger.js ./</span></div>
+<div class="ln r"><span class="n">15</span><span><span class="kw">ENV</span> NODE_ENV=production</span></div>
+<div class="ln r"><span class="n">16</span><span><span class="kw">ENV</span> PORT=50051</span></div>
+<div class="ln r"><span class="n">17</span><span><span class="kw">ENV</span> DISABLE_PROFILER=1</span></div>
+<div class="ln r"><span class="n">18</span><span><span class="kw">EXPOSE</span> 50051</span></div>
+<div class="ln r"><span class="n">19</span><span><span class="kw">USER</span> 65532</span></div>
+<div class="ln r"><span class="n">20</span><span><span class="kw">ENTRYPOINT</span> ["/tini", "--", "/nodejs/bin/node"]</span></div>
+<div class="ln r"><span class="n">21</span><span><span class="kw">CMD</span> ["index.js"]</span></div>
+  </div>
+</section>
+
+<section id="build">
+  <div class="stage-head"><span class="pill build">Stage 1</span><h2>Build: the workshop</h2></div>
+
+  <div class="step">
+    <pre><span class="n">1</span><span class="cm"># install dependencies</span></pre>
+    <p>A comment. Docker ignores lines that start with <code>#</code>. It is a note for humans.</p>
+  </div>
+
+  <div class="step">
+    <pre><span class="n">2</span><span class="kw">FROM</span> node:24-bookworm-slim@sha256:d6aa75… AS build</pre>
+    <ul>
+      <li><code>FROM</code> means "start from this ready-made image". We don't build Linux from zero.</li>
+      <li><code>node</code> is an image that already has Node.js and npm inside.</li>
+      <li><code>24</code> is the Node.js version, <code>bookworm</code> is the Debian 12 Linux version, and <code>slim</code> is the smaller variant.</li>
+      <li><code>@sha256:d6aa75…</code> is the <strong>digest</strong>, the exact fingerprint of the image. A tag like <code>24-bookworm-slim</code> is only a name, and its owners can point it at a new image tomorrow. The digest never changes, so your build gives the same result today and next year. This is called <strong>pinning</strong>.</li>
+      <li><code>AS build</code> gives this stage a name, so later lines can say "take something from <code>build</code>".</li>
+    </ul>
+  </div>
+
+  <div class="step">
+    <pre><span class="n">3</span><span class="kw">RUN</span> apt-get update &amp;&amp; apt-get install -y --no-install-recommends tini</pre>
+    <ul>
+      <li><code>RUN</code> runs a command <strong>while the image is being built</strong>.</li>
+      <li><code>apt-get update</code> downloads the list of Linux packages you can install.</li>
+      <li><code>apt-get install tini</code> installs <strong>tini</strong>, a tiny helper program. Its job is explained in <a href="#pid1">PID 1 and tini</a>.</li>
+      <li><code>-y</code> answers "yes" automatically, because nobody is there to type it.</li>
+      <li><code>--no-install-recommends</code> installs only what is needed and skips the "nice to have" extras.</li>
+    </ul>
+    <p><span class="why">Why so early?</span> Docker saves each step as a <strong>layer</strong> and reuses it if nothing above it changed. tini never changes, so we put it near the top, where it stays cached.</p>
+  </div>
+
+  <div class="step">
+    <pre><span class="n">4</span><span class="kw">WORKDIR</span> /app</pre>
+    <p>Creates the folder <code>/app</code> and moves into it, like <code>cd /app</code>. All later commands work inside this folder.</p>
+  </div>
+
+  <div class="step">
+    <pre><span class="n">5</span><span class="kw">COPY</span> package.json package-lock.json ./</pre>
+    <ul>
+      <li><code>COPY</code> takes files from your computer and puts them into the image.</li>
+      <li><code>package.json</code> lists the libraries the app needs. <code>package-lock.json</code> lists the <strong>exact versions</strong> of all of them.</li>
+      <li><code>./</code> means "into the current folder", which is <code>/app</code>.</li>
+    </ul>
+    <p><span class="why">Why only these two files, not all the code?</span> This is the caching trick. You change the code often, but the library list rarely changes. If the list did not change, Docker reuses the saved result of the next step and skips the slow download. If we copied all the code first, every small code change would download everything again.</p>
+  </div>
+
+  <div class="step">
+    <pre><span class="n">6</span><span class="kw">RUN</span> npm ci --omit=dev --ignore-scripts</pre>
+    <ul>
+      <li><code>npm ci</code> installs exactly what <code>package-lock.json</code> says, with no surprises. It is better than <code>npm install</code> for builds.</li>
+      <li><code>--omit=dev</code> skips developer-only tools, such as test tools. The running app doesn't need them.</li>
+      <li><code>--ignore-scripts</code> stops libraries from running their own setup programs. We need it because one library, <code>pprof</code> 5.0.0, tries to compile itself and <strong>fails</strong> on Node 24 (we tested this). <code>pprof</code> is used only by Google Cloud Profiler, which we switch off on line 17, so skipping it is safe.</li>
+      <li>The result is the folder <code>/app/node_modules/</code> with all the libraries.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="runtime">
+  <div class="stage-head"><span class="pill run">Stage 2</span><h2>Runtime: the delivery box</h2></div>
+
+  <div class="step">
+    <pre><span class="n">8</span><span class="cm"># runtime</span>
+<span class="n">9</span><span class="kw">FROM</span> gcr.io/distroless/nodejs24-debian12:nonroot@sha256:14d42e…</pre>
+    <p>A second <code>FROM</code> means a <strong>new, clean start</strong>. Nothing from the workshop comes along unless we copy it.</p>
+    <ul>
+      <li><strong>distroless</strong> means "almost no Linux inside". It has Node.js and the few system files Node needs, and nothing else: no shell, no apt-get, no curl. That makes it smaller and safer, because an attacker finds no tools to use.</li>
+      <li><code>nodejs24</code>: the same Node version as the workshop.</li>
+      <li><code>debian12</code>: the same Linux base as <code>bookworm</code> in the workshop. Both stages must match, or the libraries might not work.</li>
+      <li><code>nonroot</code>: the variant made for running without admin rights.</li>
+      <li><code>@sha256:…</code> pins the image again, for the same reason as line 2.</li>
+    </ul>
+  </div>
+
+  <div class="step">
+    <pre><span class="n">10</span><span class="kw">WORKDIR</span> /app</pre>
+    <p>Creates <code>/app</code> in this new image and moves into it. It is a new image, so we must say it again.</p>
+  </div>
+
+  <div class="step">
+    <pre><span class="n">11</span><span class="kw">COPY</span> --from=build /app/node_modules ./node_modules</pre>
+    <p><code>--from=build</code> means "copy from the workshop stage, not from my computer". We take the finished libraries and nothing else. See the <a href="#node-modules">note below</a> for why this matters.</p>
+  </div>
+
+  <div class="step">
+    <pre><span class="n">12</span><span class="kw">COPY</span> --from=build /usr/bin/tini-static /tini</pre>
+    <p>Takes tini from the workshop and puts it at <code>/tini</code>. We copy <code>tini-static</code>, the <strong>static</strong> version, because it carries everything it needs inside one file. The normal version depends on other system files, and distroless might not have them.</p>
+  </div>
+
+  <div class="step">
+    <pre><span class="n">13</span><span class="kw">COPY</span> proto ./proto</pre>
+    <p>Copies the <code>proto/</code> folder. It holds <code>demo.proto</code>, the <strong>contract</strong> that says which gRPC functions exist (for example <code>Charge</code>) and what data they take. The app reads this file <strong>when it starts</strong>. Without it, the app crashes.</p>
+  </div>
+
+  <div class="step">
+    <pre><span class="n">14</span><span class="kw">COPY</span> index.js server.js charge.js logger.js ./</pre>
+    <p>Copies the app's code. The four files load each other:</p>
+    <ul>
+      <li><code>index.js</code> is the starting point. It loads <code>logger.js</code> and <code>server.js</code>.</li>
+      <li><code>server.js</code> creates the gRPC server. It loads <code>charge.js</code>.</li>
+      <li><code>charge.js</code> checks the card and creates the fake payment.</li>
+      <li><code>logger.js</code> writes the log lines.</li>
+    </ul>
+    <p>If even one file is missing, the app crashes. That was the first bug we found: <code>server.js</code> was missing, and the container died with <code>Cannot find module './server'</code>.</p>
+  </div>
+
+  <div class="step">
+    <pre><span class="n">15</span><span class="kw">ENV</span> NODE_ENV=production</pre>
+    <p><code>ENV</code> sets an <strong>environment variable</strong>: a setting the app can read while it runs. <code>NODE_ENV=production</code> tells Node libraries "this is the real thing, not testing". Some of them then do less debug work.</p>
+  </div>
+
+  <div class="step">
+    <pre><span class="n">16</span><span class="kw">ENV</span> PORT=50051</pre>
+    <p>The port number the app listens on. This app has <strong>no default port</strong>: if <code>PORT</code> is empty, it doesn't know where to listen. So we give it <code>50051</code>, the port the original project uses.</p>
+  </div>
+
+  <div class="step">
+    <pre><span class="n">17</span><span class="kw">ENV</span> DISABLE_PROFILER=1</pre>
+    <p>Switches off Google Cloud Profiler. The code loads the profiler unless this variable is set. We are not on Google Cloud, and we skipped building <code>pprof</code> on line 6, so without this line the app would crash at start.</p>
+  </div>
+
+  <div class="step">
+    <pre><span class="n">18</span><span class="kw">EXPOSE</span> 50051</pre>
+    <p>A <strong>note</strong> that says "this app uses port 50051". It does <strong>not</strong> open the port. You still open it yourself with <code>-p 50051:50051</code> in <code>docker run</code>, or with <code>ports:</code> in compose. It is useful documentation for people and tools.</p>
+  </div>
+
+  <div class="step">
+    <pre><span class="n">19</span><span class="kw">USER</span> 65532</pre>
+    <p>Runs the app as user number 65532, a normal user with <strong>no admin (root) rights</strong>.</p>
+    <ul>
+      <li><span class="why">Why?</span> If someone breaks into the app, they get only weak rights, not full control.</li>
+      <li><span class="why">Why a number, not a name?</span> Kubernetes has a safety check called <code>runAsNonRoot</code>. It can check a number, but it cannot check a name like <code>nonroot</code>. 65532 is the user that distroless images already prepare for this.</li>
+    </ul>
+  </div>
+
+  <div class="step">
+    <pre><span class="n">20</span><span class="kw">ENTRYPOINT</span> ["/tini", "--", "/nodejs/bin/node"]
+<span class="n">21</span><span class="kw">CMD</span> ["index.js"]</pre>
+    <p>These two lines say what runs when the container starts. Docker joins them together into:</p>
+    <pre>/tini -- /nodejs/bin/node index.js</pre>
+    <ul>
+      <li><code>ENTRYPOINT</code> is the fixed part: the program that always runs.</li>
+      <li><code>CMD</code> is the default argument, the file to run. You can replace it with <code>docker run … other.js</code>.</li>
+      <li><code>/tini</code> starts first, then starts Node, then waits. See <a href="#pid1">PID 1 and tini</a>.</li>
+      <li><code>--</code> means "tini's own options end here; everything after this is the program to run".</li>
+      <li><code>/nodejs/bin/node</code> is the <strong>full path</strong> to Node. Distroless has no shell to search for programs by name, so we must say exactly where Node is.</li>
+      <li>The <code>["…", "…"]</code> style is called <strong>exec form</strong>. See <a href="#exec-form">Exec form</a>.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="node-modules" class="note">
+  <span class="eyebrow">Note</span>
+  <h2>Why node_modules comes from the build, not from your computer</h2>
+  <p><code>node_modules/</code> is the folder where npm puts all the libraries. You may have one on your own computer too, if you ever ran <code>npm install</code> in <code>src/paymentservice</code>. We never use that one. The image always gets a fresh <code>node_modules/</code> made inside the build stage.</p>
+
+  <h3>Why this is better</h3>
+  <div class="reasons">
+    <div class="reason">
+      <h3>It is built for the right machine</h3>
+      <p>Some libraries contain <strong>compiled code</strong> (like <code>pprof</code> and parts of gRPC). Compiled code only works on the system it was made for. Your computer runs Fedora with its own Node version; the image runs Debian 12 with Node 24. A folder made on your computer can crash inside the image. A folder made in the build stage matches the runtime stage, because both are Debian 12 + Node 24.</p>
+    </div>
+    <div class="reason">
+      <h3>It is the same every time</h3>
+      <p><code>npm ci</code> installs exactly the versions in <code>package-lock.json</code>, starting from an empty folder. Your own folder may be old, may have extra packages, or files you changed while testing. The build stage gives the same result on every machine and every day.</p>
+    </div>
+    <div class="reason">
+      <h3>It has no developer tools</h3>
+      <p><code>--omit=dev</code> leaves out test and dev tools. Your own folder usually has them, because <code>npm install</code> adds everything. Fewer packages means a smaller image and fewer security holes.</p>
+    </div>
+    <div class="reason">
+      <h3>It works where there is no computer of yours</h3>
+      <p>Later, GitHub Actions will build this image on a fresh machine with no <code>node_modules/</code> at all. The build must not depend on what happens to be on your laptop. If it works only on your laptop, it is broken.</p>
+    </div>
+    <div class="reason">
+      <h3>The build starts faster</h3>
+      <p>Before building, Docker sends the whole folder to the builder (the <strong>build context</strong>). <code>node_modules/</code> can be hundreds of MB. Leaving it out makes that upload small and quick.</p>
+    </div>
+    <div class="reason">
+      <h3>It keeps the cache working</h3>
+      <p>The library layer depends only on <code>package.json</code> and the lockfile. It is rebuilt only when those change, not when your local folder changes.</p>
+    </div>
+  </div>
+
+  <h3>How the Dockerfile makes this happen</h3>
+  <p>Four pieces work together:</p>
+  <ol class="how">
+    <li><div><strong>Block it at the door.</strong> <code>.dockerignore</code> lists <code>node_modules/</code>, so your local folder is never even sent to Docker. Nothing later can copy it by mistake.
+      <pre>node_modules/</pre></div></li>
+    <li><div><strong>Send only the shopping list.</strong> Line 5 copies just the two files that describe the libraries, not the libraries themselves.
+      <pre>COPY package.json package-lock.json ./</pre></div></li>
+    <li><div><strong>Make it fresh in the workshop.</strong> Line 6 downloads and installs the libraries inside the build stage, on Debian 12 with Node 24, the same system the runtime stage uses.
+      <pre>RUN npm ci --omit=dev --ignore-scripts</pre></div></li>
+    <li><div><strong>Move only the result.</strong> Line 11 takes the finished folder from the workshop into the final image. npm, apt-get and the shell stay behind.
+      <pre>COPY --from=build /app/node_modules ./node_modules</pre></div></li>
+  </ol>
+  <p>Line 14 also helps: it names the four <code>.js</code> files one by one instead of using <code>COPY . .</code> (which means "copy everything"). With <code>COPY . .</code>, a local <code>node_modules/</code> could overwrite the good one if it were not in <code>.dockerignore</code>. Here there are two safety walls instead of one.</p>
+</section>
+
+<section id="concepts">
+  <h2>Key ideas</h2>
+
+  <div class="concept" id="pid1">
+    <h3><strong>PID 1 and why we need tini</strong></h3>
+    <p>Inside a container, the first program gets process number <strong>1</strong> (PID 1). Linux treats PID 1 specially: if the program has no code to handle a stop signal, Linux <strong>ignores</strong> that signal.</p>
+    <p>When you run <code>docker stop</code>, Docker sends a polite "please stop" signal called <strong>SIGTERM</strong>. Our Node app has no code for it. As PID 1 it would ignore it, so Docker waits 10 seconds and then kills it by force.</p>
+    <p><strong>tini fixes this.</strong> tini becomes PID 1, and Node becomes its child. tini knows how to receive signals and passes them on to Node. Node is not PID 1, so Linux does not protect it, and it stops right away.</p>
+    <div class="timeline">
+      <div class="tcase bad"><span class="eyebrow">Without tini</span><span class="big">10 s</span><p>Docker waits, then kills by force. Exit code 137.</p></div>
+      <div class="tcase good"><span class="eyebrow">With tini (measured)</span><span class="big">0.18 s</span><p>Node gets SIGTERM and stops at once.</p></div>
+    </div>
+    <p><span class="why">Why not <code>docker run --init</code>?</span> That works only in Docker. Kubernetes has no such option, so we put tini inside the image itself.</p>
+  </div>
+
+  <div class="concept" id="layers">
+    <h3><strong>Layers and cache</strong></h3>
+    <p>Each <code>RUN</code>, <code>COPY</code> and <code>FROM</code> creates a <strong>layer</strong>. Docker saves layers. On the next build, if a step and everything above it is unchanged, Docker reuses the saved layer instantly. So we put slow, rarely changing steps (tini, the libraries) <strong>at the top</strong>, and the often changing code <strong>at the bottom</strong>.</p>
+  </div>
+
+  <div class="concept" id="exec-form">
+    <h3><strong>Exec form</strong></h3>
+    <p>There are two ways to write <code>CMD</code> and <code>ENTRYPOINT</code>:</p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Style</th><th>Example</th><th>What happens</th></tr></thead>
+        <tbody>
+          <tr><td>Exec form</td><td><code>CMD ["index.js"]</code></td><td>Docker starts the program directly. Works without a shell.</td></tr>
+          <tr><td>Shell form</td><td><code>CMD node index.js</code></td><td>Docker asks <code>/bin/sh</code> to read the line. Distroless has no shell, so this fails.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="concept">
+    <h3><strong>Image size</strong></h3>
+    <p>The final image is about 354 MB. Most of that is <code>node_modules/</code>. The workshop with apt-get and npm is thrown away and is not in the final image.</p>
+  </div>
+</section>
+
+<section id="dockerignore">
+  <h2>The .dockerignore file</h2>
+  <p>When you run <code>docker build src/paymentservice</code>, Docker first sends the whole folder to the builder (the <strong>build context</strong>). <code>.dockerignore</code> lists files <strong>not to send</strong>, like <code>.gitignore</code> does for git.</p>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Line</th><th>Why it is ignored</th></tr></thead>
+      <tbody>
+        <tr><td><code>Dockerfile</code><br><code>.dockerignore</code></td><td>Docker reads these on its own. They don't need to be inside the image.</td></tr>
+        <tr><td><code>genproto.sh</code></td><td>A helper script for developers that refreshes the proto copy. The app doesn't use it.</td></tr>
+        <tr><td><code>node_modules/</code></td><td><strong>Very important.</strong> Your local libraries may be made for the wrong system and may be the wrong versions. The image always gets clean ones from <code>npm ci</code>. See the <a href="#node-modules">note</a>.</td></tr>
+        <tr><td><code>client.js</code></td><td>This file does not exist in the folder, so the line does nothing. You can delete it.</td></tr>
+        <tr><td><code>.idea/</code> <code>.vscode/</code><br><code>*.swp</code> <code>.DS_Store</code></td><td>Junk files from code editors and macOS. They don't belong in the image.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="rule"><strong>Rule to remember:</strong> never ignore a file the app needs at runtime. If <code>proto/</code> were in this list, the build would still work, but the app would crash when it starts.</p>
+</section>
+
+<section id="checks">
+  <h2>How to check the image</h2>
+  <p>The commands we used to test it, and what a good result looks like.</p>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Command</th><th>Good result</th></tr></thead>
+      <tbody>
+        <tr><td><code>docker build -t paymentservice:dev src/paymentservice</code></td><td>Build finishes.</td></tr>
+        <tr><td><code>docker run -d --rm --name pay -p 50051:50051 paymentservice:dev</code></td><td>Log says <code>PaymentService gRPC server started on port 50051</code>.</td></tr>
+        <tr><td><code>grpcurl … grpc.health.v1.Health/Check</code></td><td><code>"status": "SERVING"</code></td></tr>
+        <tr><td><code>grpcurl … hipstershop.PaymentService/Charge</code></td><td>Returns a <code>transactionId</code>.</td></tr>
+        <tr><td><code>docker inspect -f '{{.Config.User}}' pay</code></td><td><code>65532</code></td></tr>
+        <tr><td><code>docker top pay</code></td><td><code>/tini</code> is the parent of <code>node index.js</code>.</td></tr>
+        <tr><td><code>time docker stop pay</code></td><td>Under 1 second.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>The full <code>grpcurl</code> commands are in <code>CLAUDE.md</code> under "Smoke-test a gRPC service".</p>
+</section>
+
+<footer>
+  Online Boutique DevOps project · Phase 1 · <code>src/paymentservice/Dockerfile</code>
+</footer>
+
+</div>

@@ -15,7 +15,7 @@ Consequences for how to work here:
 
 ## Current state
 
-Phase 1 (Containerize). Dockerfiles exist for `cartservice`, `adservice`, `checkoutservice`, `currencyservice`, `emailservice`, `frontend`, `loadgenerator`, `paymentservice`, `productcatalogservice`, `recommendationservice`, and `shippingservice` (`shoppingassistantservice` is out of scope); the compose file is still to do. The whole shop cannot be run yet.
+Phase 1 (Containerize) is done; Phase 2 (Infra as Code) is next. Dockerfiles exist for `cartservice`, `adservice`, `checkoutservice`, `currencyservice`, `emailservice`, `frontend`, `loadgenerator`, `paymentservice`, `productcatalogservice`, `recommendationservice`, and `shippingservice` (`shoppingassistantservice` is out of scope), and `compose.yaml` at the repo root runs the whole shop locally.
 
 `.github/workflows/hello-ci.yml` is a starter that only lists `src/`. It runs on pushes to `master`, on PRs, and on manual dispatch.
 
@@ -77,6 +77,16 @@ docker run -d --rm --name productcatalogservice --network boutique productcatalo
 docker run -d --rm --name rec --network boutique -p 8080:8080 -e PRODUCT_CATALOG_SERVICE_ADDR=productcatalogservice:3550 recommendationservice:dev
 ```
 
+Run the whole shop with compose (from the repo root):
+
+```sh
+docker compose config -q                    # validate; no output = OK
+docker compose up --build -d                # shop at http://localhost:8080
+docker compose --profile loadgen up -d      # add the Locust load generator
+docker compose logs -f <service>
+docker compose down
+```
+
 Smoke-test a gRPC service (no browser UI) against the shared proto:
 
 ```sh
@@ -96,6 +106,19 @@ dotnet test src/cartservice/tests/cartservice.tests.csproj --filter "FullyQualif
 ```
 
 The Java, Node.js, and Python services have no tests (`npm test` is a stub that exits 1), and there is no lint configuration anywhere yet.
+
+## Compose conventions
+
+`compose.yaml` (project name `boutique`) follows these rules; keep them when changing it:
+
+- Each service has `build:` (its Dockerfile's context — `src/cartservice/src` for cartservice) and `image: boutique/<service>:dev`.
+- Services reach each other by compose service name on the default network (`productcatalogservice:3550`, `redis:6379`). Only `frontend` publishes a port (`8080:8080`).
+- `depends_on` is always a list of service names (`[redis]`), never a bare string or `host:port` — compose rejects both. It orders startup only; it does not wait for readiness.
+- `environment` is a mapping (`KEY: "value"`); quote numeric values. Only deployment config goes here — ports and `DISABLE_PROFILER` are already set in the images. `adservice` gets `DISABLE_TRACING`/`DISABLE_STATS` here because its image does not set them.
+- `SHOPPING_ASSISTANT_SERVICE_ADDR` must be non-empty: the frontend's `mustMapEnv` panics on `""` as well as on unset.
+- `redis` is a stock image pinned by index digest, no published port. `cartservice` uses it via `REDIS_ADDR: redis:6379`.
+- `loadgenerator` is behind `profiles: [loadgen]` with `LOCUST_HOST: http://frontend:8080` (scheme required).
+- `x-hardening` (`read_only`, `cap_drop: [ALL]`, `no-new-privileges`) is a YAML anchor merged with `<<: *hardening`; it mirrors the Kubernetes `securityContext` fields. It is currently applied only to `checkoutservice` — extending it is deferred. Redis and the Python services would need writable `tmpfs`/volumes under `read_only`.
 
 ## Dockerfile conventions
 
